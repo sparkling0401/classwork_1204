@@ -4,7 +4,8 @@ export const firebaseConfig = Object.freeze({
   apiKey: 'AIzaSyBalcTTiCPoP2SmFv0cpNPhkPKBkSCwm08',
   authDomain: 'classwork-1211.firebaseapp.com',
   projectId: 'classwork-1211',
-  appId: '1:257479694143:web:5078257a71dfbe2e4ea58a'
+  appId: '1:257479694143:web:5078257a71dfbe2e4ea58a',
+  appCheckSiteKey: ''
 });
 
 export const isFirebaseConfigured = Boolean(

@@ -15,11 +15,15 @@ globalThis.window = { onHashChange: null, addEventListener(type, fn) { if (type 
 
 const { api } = await import('../js/data.js');
 const firebaseAuth = await import('../js/firebase-auth.js');
+const geminiAi = await import('../js/gemini-ai.js');
 await import('../js/app.js');
 const navigate = (hash) => { location.hash = hash; window.onHashChange(); };
 
 test('首頁與目錄依難度分組，曲目詳情提供 YouTube 和互動星級評分', async () => {
   assert.match(appRoot.innerHTML, /依難度探索/);
+  assert.match(appRoot.innerHTML, /gemini-assistant/);
+  assert.match(appRoot.innerHTML, /問 Gemini/);
+  assert.match(geminiAi.geminiErrorMessage(new Error('需要先設定 Firebase App Check 的 reCAPTCHA Enterprise 網站金鑰，才能安全使用 Gemini。')), /網站金鑰/);
   assert.match(appRoot.innerHTML, /初級/);
   assert.match(appRoot.innerHTML, /中級/);
   assert.match(appRoot.innerHTML, /高級/);

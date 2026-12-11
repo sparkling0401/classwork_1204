@@ -1,5 +1,6 @@
 import { api } from './data.js';
 import { firebaseAuthErrorMessage, initializeFirebaseAuth, isFirebaseConfigured, signInWithGoogle, signOutFirebase } from './firebase-auth.js';
+import { geminiErrorMessage, sendGeminiMessage } from './gemini-ai.js';
 
 const root = document.querySelector('#app');
 const toastNode = document.querySelector('#toast');
@@ -14,6 +15,10 @@ let previewUrl = '';
 let commentEditId = '';
 let resultLimit = 20;
 let toastTimer;
+let assistantOpen = false;
+let assistantSending = false;
+let assistantMessageId = 0;
+let assistantMessages = [{ role: 'assistant', text: '你好！我是譜集 Gemini 助理，可以陪你規劃練琴、解答樂理問題，也能協助你使用網站。' }];
 
 function readRoute() { const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?'); return { page: path || 'home', params: new URLSearchParams(query) }; }
 function go(page, params = {}) { const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString(); location.hash = `/${page}${query ? `?${query}` : ''}`; }
@@ -30,7 +35,11 @@ function header() {
   return `<header class="site-header"><div class="shell nav"><a class="brand" href="#/home" aria-label="譜集首頁"><span class="brand-mark" aria-hidden="true">♬</span><span>譜集</span></a><nav class="nav-links" aria-label="主要導覽"><a href="#/browse">找樂譜</a><a href="#/browse">分類瀏覽</a><a href="#/submit">投稿樂譜</a></nav><div class="nav-actions">${user ? `<a class="btn btn-quiet" href="#/profile"><span class="avatar" aria-hidden="true">${esc(user.displayName.slice(0, 1))}</span><span class="desktop-user">${esc(user.displayName)}</span></a>${api.isAdmin() ? '<a class="btn btn-soft" href="#/admin">管理後台</a>' : ''}<button class="btn btn-quiet" data-action="logout">登出</button>` : `<button class="btn btn-quiet" data-action="login">登入</button>`}<a class="btn btn-primary" href="#/submit">免費投稿</a></div></div></header>`;
 }
 function footer() { return `<footer class="footer shell"><span>譜集　·　免費鋼琴譜分享平台</span><span>來源與授權資訊，讓每一份樂譜都安心分享</span></footer>`; }
-function shell(content) { root.innerHTML = `${header()}<main>${content}</main>${footer()}${modal ? modalMarkup() : ''}`; }
+function assistantWidget() {
+  const messages = assistantMessages.map((message) => `<div class="gemini-message ${message.role === 'user' ? 'user' : 'assistant'}${message.error ? ' error' : ''}" ${message.id ? `data-gemini-message="${message.id}"` : ''}><span class="gemini-message-label">${message.role === 'user' ? '你' : 'Gemini'}</span><div class="gemini-message-text">${esc(message.text)}</div></div>`).join('');
+  return `<aside class="gemini-assistant" aria-label="Gemini AI 助理"><section id="gemini-panel" class="gemini-panel" ${assistantOpen ? '' : 'hidden'} aria-label="Gemini 對話"><header class="gemini-panel-header"><span class="gemini-symbol" aria-hidden="true">✦</span><div><strong>Gemini 助理</strong><small>鋼琴練習與樂理小幫手</small></div><button class="gemini-close" type="button" data-assistant-action="close" aria-label="收合助理">−</button></header><div class="gemini-notice">AI 回覆可能有誤，曲目與授權資訊請以網站頁面為準。</div><div class="gemini-messages" role="log" aria-live="polite" aria-relevant="additions text">${messages}</div><form class="gemini-composer" data-form="gemini-chat"><textarea id="gemini-input" name="message" rows="1" maxlength="1200" placeholder="輸入想問的問題…" aria-label="輸入問題" ${assistantSending ? 'disabled' : ''} required></textarea><button class="gemini-send" type="submit" ${assistantSending ? 'disabled' : ''} aria-label="送出問題">${assistantSending ? '…' : '送出'}</button></form></section><button class="gemini-launcher" type="button" data-assistant-action="toggle" aria-expanded="${assistantOpen}" aria-controls="gemini-panel"><span aria-hidden="true">✦</span><span>問 Gemini</span></button></aside>`;
+}
+function shell(content) { root.innerHTML = `${header()}<main>${content}</main>${footer()}${modal ? modalMarkup() : ''}${assistantWidget()}`; const log = root.querySelector('.gemini-messages'); if (log) log.scrollTop = log.scrollHeight; }
 function categoryCard(id, title, desc) { return `<a class="category-card ${id}" href="#/browse?category=${id}"><div><h3>${title}</h3><p>${desc}</p></div></a>`; }
 function difficultyCard(id, name, desc) { return `<a class="difficulty-card ${id}" href="#/browse?difficulty=${id}"><div class="difficulty-number">${id === 'beginner' ? '01' : id === 'intermediate' ? '02' : '03'}</div><div><h3>${esc(name)}</h3><p>${desc}</p></div><span class="difficulty-arrow" aria-hidden="true">→</span></a>`; }
 function workCard(item) { const w = item.work || item; const version = item.work ? item : (item.versions?.[0] || {}); const difficulty = version.difficulty || item.versions?.[0]?.difficulty || ''; return `<article class="work-card"><a class="cover" href="#/work?id=${encodeURIComponent(w.id)}" aria-label="查看${esc(w.title)}">𝄞</a><h3><a href="#/work?id=${encodeURIComponent(w.id)}">${esc(w.title)}</a></h3><p class="composer">${esc(w.composer)}</p><div class="card-foot">${difficulty ? `<span class="tag">${esc(difficultyNames[difficulty])}</span>` : ''}<span class="tag warm">${esc(categoryNames[w.category] || '')}</span><a class="card-link" href="#/work?id=${encodeURIComponent(w.id)}">查看樂譜　→</a></div></article>`; }
@@ -132,7 +141,8 @@ function render() {
 
 window.addEventListener('hashchange', () => { modal = ''; commentEditId = ''; resultLimit = 20; render(); window.scrollTo(0, 0); });
 root.addEventListener('click', async (event) => {
-  const target = event.target.closest('[data-action],[data-admin-tab],[data-profile-tab],[data-search],[data-filter-difficulty],[data-demo-login],[data-google-login],[data-external]'); if (!target) return;
+  const target = event.target.closest('[data-action],[data-admin-tab],[data-profile-tab],[data-search],[data-filter-difficulty],[data-demo-login],[data-google-login],[data-external],[data-assistant-action]'); if (!target) return;
+  if (target.dataset.assistantAction) { assistantOpen = target.dataset.assistantAction === 'close' ? false : !assistantOpen; render(); if (assistantOpen) root.querySelector('#gemini-input')?.focus(); return; }
   if (target.dataset.external) { try { api.recordEvent(target.dataset.external, 'external_click'); } catch (e) { handleError(e); } return; }
   if (target.dataset.adminTab) { adminTab = target.dataset.adminTab; render(); return; }
   if (target.dataset.profileTab) { profileTab = target.dataset.profileTab; render(); return; }
@@ -163,9 +173,23 @@ root.addEventListener('click', async (event) => {
   else if (action === 'save-categories') { const data = api.adminData(); const updated = structuredClone(data.categories); root.querySelectorAll('[data-category-group]').forEach(el => { const item = updated[el.dataset.categoryGroup].find(x => x.id === el.dataset.categoryId); if (item) item.enabled = el.checked; }); root.querySelectorAll('[data-category-name-group]').forEach(el => { const item = updated[el.dataset.categoryNameGroup].find(x => x.id === el.dataset.categoryNameId); if (item) item.name = el.value.trim(); }); try { api.updateCategories(updated); say('分類狀態已儲存。'); render(); } catch (e) { handleError(e); } }
 });
 
-root.addEventListener('submit', (event) => {
+root.addEventListener('submit', async (event) => {
   const form = event.target.closest('form[data-form]'); if (!form) return; event.preventDefault(); const type = form.dataset.form;
-  if (type === 'home-search' || type === 'filter-search') { const data = new FormData(form); go('browse', { q: data.get('q'), difficulty: data.get('difficulty'), category: data.get('category'), format: data.get('format') }); }
+  if (type === 'gemini-chat') {
+    if (assistantSending) return;
+    const input = form.elements.message; const message = input.value.trim(); if (!message) return;
+    assistantMessages.push({ role: 'user', text: message });
+    const replyId = `gemini-reply-${++assistantMessageId}`;
+    const reply = { role: 'assistant', text: '正在思考…', id: replyId }; assistantMessages.push(reply);
+    if (assistantMessages.length > 21) assistantMessages.splice(1, assistantMessages.length - 21);
+    assistantSending = true; render();
+    try {
+      const answer = await sendGeminiMessage(message, (partial) => { const node = root.querySelector(`[data-gemini-message="${replyId}"] .gemini-message-text`); if (node) { node.textContent = partial || '正在思考…'; const log = root.querySelector('.gemini-messages'); if (log) log.scrollTop = log.scrollHeight; } });
+      reply.text = answer || '我暫時沒有產生文字回覆，請換個方式再問一次。';
+    } catch (error) { reply.text = geminiErrorMessage(error); reply.error = true; }
+    finally { assistantSending = false; render(); root.querySelector('#gemini-input')?.focus(); }
+  }
+  else if (type === 'home-search' || type === 'filter-search') { const data = new FormData(form); go('browse', { q: data.get('q'), difficulty: data.get('difficulty'), category: data.get('category'), format: data.get('format') }); }
   else if (type === 'submission') {
     const file = form.querySelector('[name="pdfFile"]')?.files?.[0]; const data = new FormData(form); const format = data.get('format'); const workId = route.params.get('workId') || '';
     const payload = { workTitle: formValue(form, 'workTitle'), composer: formValue(form, 'composer'), arranger: formValue(form, 'arranger'), aliases: formValue(form, 'aliases'), difficulty: data.get('difficulty'), category: data.get('category'), format, sourceName: formValue(form, 'sourceName'), sourceUrl: formValue(form, 'sourceUrl'), linkUrl: formValue(form, 'linkUrl'), licenseText: formValue(form, 'licenseText'), rightsConfirmed: data.get('rightsConfirmed') === 'yes', fileName: file?.name || (format === 'pdf' ? (api.getMyProfile().submissions.find(s => s.id === form.dataset.id)?.versionDraft.fileName || '') : ''), fileType: file?.type || (format === 'pdf' ? 'application/pdf' : ''), fileSize: file?.size || (format === 'pdf' ? (api.getMyProfile().submissions.find(s => s.id === form.dataset.id)?.versionDraft.fileSize || 0) : 0), youtubeUrl: formValue(form, 'youtubeUrl'), youtubePurpose: formValue(form, 'youtubePurpose'), description: formValue(form, 'description') };

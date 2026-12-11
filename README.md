@@ -47,8 +47,21 @@ node --test
 - `css/styles.css`：視覺樣式及 360 px 起的響應式排版。
 - `js/app.js`：頁面呈現、互動事件與瀏覽器路由。
 - `js/firebase-config.js`、`js/firebase-auth.js`：Firebase Web App 設定、Google 登入、登入狀態監聽及登出。
+- `js/gemini-ai.js`、`css/gemini-assistant.css`：浮動 Gemini 助理、Firebase AI Logic 串接與 App Check 驗證。
 - `js/data.js`：種子資料、前端驗證及模擬資料存取／管理服務。
 
 ## 後續 Firebase 工作
 
 登入目前由 Firebase Authentication 驗證；資料服務仍是本機模擬實作。要完成規格書中的正式後端，仍需串接 Firestore 和 Storage、部署安全規則與複合索引，並以 Firebase 自訂聲明或受保護的管理者 UID 授權管理操作。
+
+## 啟用 Gemini 助理
+
+浮動助理使用 Firebase AI Logic 的 Gemini Developer API，沒有把 Gemini API 金鑰放在前端。要啟用正式回覆：
+
+1. 安裝 Node.js 20 以上版本，並在本專案資料夾登入 Firebase CLI（`npx -y firebase-tools@latest login`）。
+2. 在本專案資料夾執行 `npx -y firebase-tools@latest init ailogic`，此專案的預設 Firebase 專案為 `classwork-1211`。
+3. 在 Google Cloud Console 的 reCAPTCHA Enterprise 建立 score-based Web key，網域加入 `sparkling0401.github.io`，不要勾選 checkbox challenge。
+4. 在 Firebase Console > App Check > Apps，為 Web App 註冊 reCAPTCHA Enterprise，使用上一步的 site key。
+5. 將 site key 填入 `js/firebase-config.js` 的 `appCheckSiteKey`，再推送網站更新。
+
+目前未提供 site key 前，助理介面會顯示，但送出問題會提示 App Check 尚未完成。請先確認 AI Logic 與 App Check 設定完成，再將 App Check enforcement 套用到 AI Logic。
