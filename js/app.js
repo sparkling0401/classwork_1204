@@ -1,4 +1,5 @@
 import { api } from './data.js';
+import { firebaseAuthErrorMessage, initializeFirebaseAuth, isFirebaseConfigured, signInWithGoogle, signOutFirebase } from './firebase-auth.js';
 
 const root = document.querySelector('#app');
 const toastNode = document.querySelector('#toast');
@@ -102,7 +103,16 @@ function adminContent(d) {
 function barList(values) { const max = Math.max(1, ...Object.values(values)); return `<div class="bar-list">${Object.entries(values).map(([name, n]) => `<div class="bar-row"><span>${esc(name)}</span><div class="bar-track"><div class="bar-fill" style="width:${n / max * 100}%"></div></div><strong>${n}</strong></div>`).join('')}</div>`; }
 function emptyAdmin(text) { return `<div class="empty-state"><p>${esc(text)}</p></div>`; }
 function adminReport(r, d) { const target = r.targetType === 'comment' ? d.comments.find(c => c.id === r.targetId)?.text : d.versions.find(v => v.id === r.targetId)?.work?.title; return `<article class="admin-row"><div><strong>${r.targetType === 'comment' ? '留言檢舉' : '失效連結回報'}：${esc(target || '目標內容')}</strong><div class="composer">原因：${esc(r.reason)}　·　${esc(formatDate(r.createdAt))}　${statusTag(r.status)}</div><div class="small muted">${esc(r.details || '未附加說明')}</div></div><div class="comment-controls">${r.status === 'pending' ? `<button class="btn btn-outline" data-action="resolve-report" data-id="${esc(r.id)}" data-resolution="needs_info">要求補充</button>` : ''}<button class="btn btn-soft" data-action="resolve-report" data-id="${esc(r.id)}" data-resolution="handled">標記已處理</button>${r.targetType === 'version' ? `<button class="btn btn-outline" data-action="resolve-report" data-id="${esc(r.id)}" data-resolution="source_fixed">已修正來源</button><button class="btn btn-danger" data-action="resolve-report" data-id="${esc(r.id)}" data-resolution="unpublish">下架版本</button>` : ''}</div></article>`; }
-function loginModal() { const returnTo = getReturnPath(); return `<div class="modal-backdrop" data-action="backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="login-title"><button class="icon-btn modal-close" aria-label="關閉登入視窗" data-action="close-modal">×</button><span class="eyebrow">譜集帳戶</span><h2 id="login-title">登入以繼續</h2><p>收藏、投稿、評分及留言需要登入。登入後會返回你原本的頁面。</p><div class="notice">正式版本將使用 Google 登入；目前提供固定示範帳號模擬登入，不會連線外部服務。</div><div class="login-options"><button class="btn login-option" data-demo-login="demo-student" data-return="${esc(returnTo)}"><span class="login-mark">G</span><span><strong>以 Google 登入</strong><br><span class="small muted">示範使用者：林同學</span></span></button><button class="btn login-option" data-demo-login="demo-admin" data-return="${esc(returnTo)}"><span class="login-mark">✦</span><span><strong>管理者示範登入</strong><br><span class="small muted">預先設定的管理者帳號</span></span></button></div><div class="modal-actions"><button class="btn btn-quiet" data-action="close-modal">取消並返回瀏覽</button></div></section></div>`; }
+function loginModal() {
+  const returnTo = getReturnPath();
+  const isLocalDemo = ['localhost', '127.0.0.1'].includes(location.hostname);
+  const provider = isFirebaseConfigured
+    ? `<div class="notice">使用 Firebase Authentication 安全地透過 Google 登入。</div><div class="login-options"><button class="btn login-option" data-google-login data-return="${esc(returnTo)}"><span class="login-mark">G</span><span><strong>以 Google 登入</strong><br><span class="small muted">使用你的 Google 帳戶</span></span></button></div>`
+    : isLocalDemo
+      ? `<div class="notice">本機示範登入目前可用。設定 Firebase Web App 後，這裡會改為 Google 登入。</div><div class="login-options"><button class="btn login-option" data-demo-login="demo-student" data-return="${esc(returnTo)}"><span class="login-mark">G</span><span><strong>示範登入</strong><br><span class="small muted">一般使用者：林同學</span></span></button><button class="btn login-option" data-demo-login="demo-admin" data-return="${esc(returnTo)}"><span class="login-mark">✦</span><span><strong>管理者示範登入</strong><br><span class="small muted">僅供本機流程測試</span></span></button></div>`
+      : `<div class="notice">此網站尚未設定 Firebase Web App，因此目前無法登入。設定 Firebase 後即可使用 Google 登入。</div>`;
+  return `<div class="modal-backdrop" data-action="backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="login-title"><button class="icon-btn modal-close" aria-label="關閉登入視窗" data-action="close-modal">×</button><span class="eyebrow">譜集帳戶</span><h2 id="login-title">登入以繼續</h2><p>收藏、投稿、評分及留言需要登入。登入後會返回你原本的頁面。</p>${provider}<div class="modal-actions"><button class="btn btn-quiet" data-action="close-modal">取消並返回瀏覽</button></div></section></div>`;
+}
 function reasonModal(title, prompt, onAction, buttonText = '送出') { return `<div class="modal-backdrop" data-action="backdrop"><section class="modal" role="dialog" aria-modal="true"><button class="icon-btn modal-close" aria-label="關閉視窗" data-action="close-modal">×</button><h2>${esc(title)}</h2><p>${esc(prompt)}</p><form data-form="${esc(onAction)}"><div class="form-field"><label for="reason-select">原因</label><select id="reason-select" class="field-control" name="reason" required>${['不當內容','垃圾訊息','錯誤資訊','連結失效','其他'].map(x => `<option>${x}</option>`).join('')}</select></div><div class="form-field" style="margin-top:12px"><label for="reason-details">補充說明</label><textarea id="reason-details" name="details" maxlength="500"></textarea></div><div class="modal-actions" style="margin-top:16px"><button type="button" class="btn btn-quiet" data-action="close-modal">取消</button><button class="btn btn-primary">${esc(buttonText)}</button></div></form></section></div>`; }
 function modalMarkup() { if (modal === 'login') return loginModal(); if (modal.startsWith('report:')) return reasonModal(modal.includes('comment') ? '檢舉留言' : '回報失效連結', '回報會交由管理者查核，不會自動刪除留言或下架樂譜。', 'report-submit'); return ''; }
 
@@ -122,17 +132,18 @@ function render() {
 
 window.addEventListener('hashchange', () => { modal = ''; commentEditId = ''; resultLimit = 20; render(); window.scrollTo(0, 0); });
 root.addEventListener('click', async (event) => {
-  const target = event.target.closest('[data-action],[data-admin-tab],[data-profile-tab],[data-search],[data-filter-difficulty],[data-demo-login],[data-external]'); if (!target) return;
+  const target = event.target.closest('[data-action],[data-admin-tab],[data-profile-tab],[data-search],[data-filter-difficulty],[data-demo-login],[data-google-login],[data-external]'); if (!target) return;
   if (target.dataset.external) { try { api.recordEvent(target.dataset.external, 'external_click'); } catch (e) { handleError(e); } return; }
   if (target.dataset.adminTab) { adminTab = target.dataset.adminTab; render(); return; }
   if (target.dataset.profileTab) { profileTab = target.dataset.profileTab; render(); return; }
   if (target.dataset.search) { go('browse', { q: target.dataset.search }); return; }
   if (target.dataset.filterDifficulty) { go('browse', { difficulty: target.dataset.filterDifficulty }); return; }
-  if (target.dataset.demoLogin) { try { api.signIn(target.dataset.demoLogin); modal = ''; say('已以示範帳號登入。'); const dest = target.dataset.return || 'home'; const nextHash = `#/${dest}`; if (location.hash === nextHash) render(); else location.hash = nextHash; } catch (e) { handleError(e); } return; }
+  if (target.hasAttribute('data-google-login')) { try { const result = await signInWithGoogle(); if (result.redirecting) return; if (result.user) api.setFirebaseUser(result.user); modal = ''; say('Google 登入成功。'); const dest = target.dataset.return || 'home'; const nextHash = `#/${dest}`; if (location.hash === nextHash) render(); else location.hash = nextHash; } catch (e) { say(firebaseAuthErrorMessage(e), true); } return; }
+  if (target.dataset.demoLogin) { try { api.signIn(target.dataset.demoLogin); modal = ''; say('已以本機示範帳號登入。'); const dest = target.dataset.return || 'home'; const nextHash = `#/${dest}`; if (location.hash === nextHash) render(); else location.hash = nextHash; } catch (e) { handleError(e); } return; }
   const action = target.dataset.action; const id = target.dataset.id;
   if (action === 'login') needLogin();
   else if (action === 'close-modal' || action === 'backdrop' && event.target === target) { modal = ''; render(); }
-  else if (action === 'logout') { api.signOut(); say('已登出。'); go('home'); }
+  else if (action === 'logout') { try { if (api.isFirebaseAuthMode()) { await signOutFirebase(); api.setFirebaseUser(null); } else api.signOut(); say('已登出。'); go('home'); } catch (e) { say(firebaseAuthErrorMessage(e), true); } }
   else if (action === 'clear-filters') { resultLimit = 20; go('browse'); }
   else if (action === 'load-more') { resultLimit += 20; render(); }
   else if (action === 'login-or-submit') { if (!api.getSession()) needLogin(); else go('submit', { workId: route.params.get('id') }); }
@@ -169,4 +180,9 @@ root.addEventListener('submit', (event) => {
 
 root.addEventListener('change', (event) => { if (event.target.name === 'format' && event.target.form?.dataset.form === 'submission') { const isPdf = event.target.value === 'pdf'; root.querySelectorAll('.pdf-only').forEach(x => x.classList.toggle('hidden', !isPdf)); root.querySelectorAll('.link-only').forEach(x => x.classList.toggle('hidden', isPdf)); } if (event.target.id === 'metric-from') { const metrics = api.metrics(event.target.value); const label = root.querySelector('#metric-range-label'); if (label) label.textContent = `所選區間事件：站內 PDF 下載 ${metrics.downloads} 次，外部來源點擊 ${metrics.externalClicks} 次。`; const statValues = root.querySelectorAll('.stat-card .stat-value'); if (statValues[1]) statValues[1].textContent = metrics.downloads; if (statValues[2]) statValues[2].textContent = metrics.externalClicks; } });
 
+if (isFirebaseConfigured) {
+  api.setFirebaseAuthMode(true);
+  initializeFirebaseAuth((user) => { api.setFirebaseUser(user); render(); }, (error) => say(firebaseAuthErrorMessage(error), true))
+    .catch((error) => say(firebaseAuthErrorMessage(error), true));
+}
 render();

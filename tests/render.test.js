@@ -14,10 +14,11 @@ globalThis.location = { hash: '' };
 globalThis.window = { onHashChange: null, addEventListener(type, fn) { if (type === 'hashchange') this.onHashChange = fn; }, scrollTo() {} };
 
 const { api } = await import('../js/data.js');
+const firebaseAuth = await import('../js/firebase-auth.js');
 await import('../js/app.js');
 const navigate = (hash) => { location.hash = hash; window.onHashChange(); };
 
-test('首頁與目錄依難度分組，曲目詳情提供 YouTube 和互動星級評分', () => {
+test('首頁與目錄依難度分組，曲目詳情提供 YouTube 和互動星級評分', async () => {
   assert.match(appRoot.innerHTML, /依難度探索/);
   assert.match(appRoot.innerHTML, /初級/);
   assert.match(appRoot.innerHTML, /中級/);
@@ -38,4 +39,13 @@ test('首頁與目錄依難度分組，曲目詳情提供 YouTube 和互動星�
   navigate('#/submit');
   assert.match(appRoot.innerHTML, /繁體中文來源頁面/);
   assert.match(appRoot.innerHTML, /YouTube 演奏網址（選填）/);
+
+  api.signOut();
+  navigate('#/home');
+  const loginButton = { dataset: { action: 'login' }, hasAttribute: () => false };
+  await appRoot.listeners.click({ target: { closest: () => loginButton } });
+  assert.match(appRoot.innerHTML, /尚未設定 Firebase Web App/);
+  assert.doesNotMatch(appRoot.innerHTML, /data-demo-login/);
+  assert.equal(firebaseAuth.isFirebaseConfigured, false);
+  await assert.rejects(firebaseAuth.signInWithGoogle(), /Firebase Web App 設定/);
 });

@@ -56,9 +56,12 @@ function load() {
   return structuredClone(seed);
 }
 let db = load();
+let firebaseAuthMode = false;
+let firebaseSession = null;
 const save = () => localStorage.setItem(KEY, JSON.stringify(db));
 const id = (prefix) => `${prefix}${Math.random().toString(36).slice(2, 9)}`;
-const requireUser = () => { if (!db.session) throw new Error('請先登入後再繼續。'); if (db.disabledUsers.includes(db.session.uid)) throw new Error('此帳號目前無法使用互動功能。'); return db.session; };
+const activeUser = () => firebaseAuthMode ? firebaseSession : db.session;
+const requireUser = () => { const user = activeUser(); if (!user) throw new Error('請先登入後再繼續。'); if (!firebaseAuthMode && db.disabledUsers.includes(user.uid)) throw new Error('此帳號目前無法使用互動功能。'); return user; };
 const requireAdmin = () => { const u = requireUser(); if (!db.admins.includes(u.uid)) throw new Error('此操作僅限管理者。'); return u; };
 const getWork = (workId) => db.works.find(w => w.id === workId);
 const getVersion = (versionId) => db.versions.find(v => v.id === versionId);
@@ -66,10 +69,13 @@ const audit = (admin, action, targetType, targetId, before, after, reason = '') 
 const normalize = (value) => String(value || '').trim().toLocaleLowerCase();
 
 export const api = {
-  getSession: () => db.session,
-  signIn: (uid) => { const user = db.users.find(u => u.uid === uid); if (!user) throw new Error('找不到示範帳號。'); if (db.disabledUsers.includes(uid)) throw new Error('此帳號目前無法使用互動功能。'); db.session = { ...user }; save(); return db.session; },
-  signOut: () => { db.session = null; save(); },
-  isAdmin: () => !!db.session && db.admins.includes(db.session.uid),
+  getSession: () => activeUser(),
+  signIn: (uid) => { if (firebaseAuthMode) throw new Error('Firebase 登入啟用時不提供示範帳號登入。'); const user = db.users.find(u => u.uid === uid); if (!user) throw new Error('找不到示範帳號。'); if (db.disabledUsers.includes(uid)) throw new Error('此帳號目前無法使用互動功能。'); db.session = { ...user }; save(); return db.session; },
+  signOut: () => { firebaseSession = null; db.session = null; save(); },
+  setFirebaseAuthMode: (enabled) => { firebaseAuthMode = !!enabled; firebaseSession = null; if (firebaseAuthMode && db.session) { db.session = null; save(); } },
+  setFirebaseUser: (user) => { firebaseAuthMode = true; firebaseSession = user ? { uid: user.uid, displayName: user.displayName || user.email || 'Google 使用者', email: user.email || '', photoURL: user.photoURL || '', status: 'active', createdAt: user.metadata?.creationTime || new Date().toISOString(), authProvider: 'google' } : null; return firebaseSession; },
+  isFirebaseAuthMode: () => firebaseAuthMode,
+  isAdmin: () => !firebaseAuthMode && !!activeUser() && db.admins.includes(activeUser().uid),
   search: ({ q = '', difficulty = '', category = '', format = '', limit = 20 } = {}) => {
     const term = normalize(q);
     return db.versions.filter(v => v.status === 'published').map(v => ({ ...v, work: getWork(v.workId) })).filter(v => {
@@ -81,8 +87,8 @@ export const api = {
   latest: (limit = 6) => api.search({ limit }),
   getWorkDetail: (workId) => { const work = getWork(workId); if (!work) return null; const versions = db.versions.filter(v => v.workId === workId && v.status === 'published').map(v => ({ ...v, ratings: db.ratings.filter(r => r.versionId === v.id), comments: db.comments.filter(c => c.versionId === v.id && c.status === 'visible') })); return { ...work, versions }; },
   getCategories: () => db.categories,
-  getUser: (uid) => db.users.find(u => u.uid === uid),
-  isFavorite: (versionId) => !!db.session && db.favorites.some(f => f.uid === db.session.uid && f.versionId === versionId),
+  getUser: (uid) => db.users.find(u => u.uid === uid) || (activeUser()?.uid === uid ? activeUser() : undefined),
+  isFavorite: (versionId) => { const user = activeUser(); return !!user && db.favorites.some(f => f.uid === user.uid && f.versionId === versionId); },
   toggleFavorite: (versionId) => { const u = requireUser(); const v = getVersion(versionId); if (!v || v.status !== 'published') throw new Error('此版本目前無法收藏。'); const i = db.favorites.findIndex(f => f.uid === u.uid && f.versionId === versionId); if (i >= 0) db.favorites.splice(i, 1); else db.favorites.push({ uid: u.uid, versionId, createdAt: new Date().toISOString() }); save(); return i < 0; },
   getMyProfile: () => { const u = requireUser(); return { favorites: db.favorites.filter(f => f.uid === u.uid).map(f => getVersion(f.versionId)).filter(v => v?.status === 'published').map(v => ({ ...v, work: getWork(v.workId) })), submissions: db.submissions.filter(s => s.submitterUid === u.uid).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) }; },
   createSubmission: (form) => { const u = requireUser(); validateSubmission(form); const item = { id: id('s'), workId: form.workId || null, submitterUid: u.uid, versionDraft: { ...form }, status: 'pending', reviewerUid: null, reviewNote: '', reviewHistory: [{ status: 'pending', note: '投稿已送出，等待管理者審核。', at: new Date().toISOString(), reviewerUid: null }], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }; db.submissions.unshift(item); save(); return item; },

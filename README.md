@@ -1,6 +1,6 @@
 # 譜集｜免費鋼琴譜分享平台前端
 
-以 HTML、CSS、JavaScript ES Modules 製作的響應式前端原型，依《免費鋼琴譜分享平台－最終系統規格書》實作可操作的主要流程。尚未連線 Firebase 或 Google OAuth；資料由 `js/data.js` 的模擬資料服務管理，存在目前瀏覽器的 `localStorage`。
+以 HTML、CSS、JavaScript ES Modules 製作的響應式前端。Firebase Authentication Google 登入已接上；曲目、收藏、投稿、留言等資料仍使用本機 `localStorage` 模擬服務，尚未串接 Firestore 或 Storage。
 
 ## 本機啟動
 
@@ -10,43 +10,45 @@
 py -3 -m http.server 8000
 ```
 
-接著瀏覽 `http://localhost:8000`。第一次開啟會載入示範資料；若需重設資料，可在瀏覽器開發者工具執行：
+接著瀏覽 `http://localhost:8000`。Firebase 設定尚未填入時，本機可使用一般使用者或管理者示範帳號測試其他流程。
+
+## 啟用 Firebase Google 登入
+
+1. 在 Firebase Console 建立或選取專案，新增一個 Web App。
+2. 將 Web App 設定中的 `apiKey`、`authDomain`、`projectId`、`appId` 填入 `js/firebase-config.js`。
+3. 在 Firebase Console 的 Authentication > Sign-in method 啟用 Google，並設定支援電子郵件。
+4. 在 Authentication > Settings > Authorized domains 加入 `localhost` 和 `sparkling0401.github.io`（只填網域，不加協定或連接埠）。
+5. 重新部署網站後，登入視窗即可使用 Google 帳戶登入；Firebase Auth 負責保存登入狀態。
+
+Firebase Web App 設定會出現在瀏覽器程式碼中，並非服務帳戶金鑰。不要把服務帳戶金鑰或私密憑證放進前端。若尚未填入設定，GitHub Pages 會顯示尚未完成 Firebase 設定的提示；正式網域不會顯示本機示範管理者登入。
+
+## 示範資料
+
+- 本機且 Firebase 設定未填時：林同學與預先設定的管理者示範帳號。
+- Firebase 設定完成時：只提供 Google 登入，前端不提供使用者自行升級管理者權限。
+- 曲庫與互動資料存於目前瀏覽器的 `localStorage`。若要重設，可在瀏覽器開發者工具執行：
 
 ```js
 localStorage.removeItem('pianopile-demo-v1');
 location.reload();
 ```
 
-執行模擬資料服務驗收測試：
+## 測試
 
 ```powershell
 node --test
 ```
 
-## 示範帳號
-
-- 使用者：林同學（登入視窗中的「以 Google 登入」示範選項）
-- 管理者：預先設定的「管理者示範登入」選項
-
-管理者身分固定記錄在模擬資料層，不提供帳號自行升權。這僅供前端流程驗收；正式環境仍須由 Firebase Authentication、Firestore Rules、Storage Rules 與受保護的管理者 UID 名單授權。
-
-## 已實作的前端流程
-
-- 首頁、曲名／作曲者搜尋、難度／類型／PDF 或外連組合篩選、結果載入更多。
-- 曲目詳細頁、版本來源與授權資訊、PDF 示範預覽／下載、外部來源點擊、YouTube 連結。
-- 模擬登入／登出、收藏、1–5 分評分、留言編輯／刪除、留言檢舉及失效連結回報。
-- PDF／外部連結投稿、前端檔案類型與 20 MB 驗證、權利確認、個人投稿狀態及補件重送。
-- 管理者投稿審核、留言處理、回報處理、曲目與版本編輯／下架／重新公開、固定分類名稱與啟用狀態、使用者互動權限、成效統計與管理紀錄。
+測試涵蓋搜尋、公開狀態、角色限制、收藏、評分、留言、投稿審核、管理紀錄，以及首頁／難度分區／星級控制呈現。
 
 ## 檔案分層
 
 - `index.html`：頁面入口與共用掛載點。
 - `css/styles.css`：視覺樣式及 360 px 起的響應式排版。
 - `js/app.js`：頁面呈現、互動事件與瀏覽器路由。
-- `js/data.js`：種子資料、前端驗證及模擬資料存取／管理服務。後續可用 Firebase repository 實作替換此模組的資料呼叫。
+- `js/firebase-config.js`、`js/firebase-auth.js`：Firebase Web App 設定、Google 登入、登入狀態監聽及登出。
+- `js/data.js`：種子資料、前端驗證及模擬資料存取／管理服務。
 
-## 正式串接前待完成
+## 後續 Firebase 工作
 
-移除示範帳號與 localStorage 服務，改以 Firebase Authentication Google Provider、Cloud Firestore、Cloud Storage；建立 Firestore／Storage Security Rules 及複合索引，確保只有 published 版本公開；將模擬 PDF 換成 Storage 上傳、預覽與下載；補上正式 GitHub Pages 網域設定及權限測試。
-
-
+登入目前由 Firebase Authentication 驗證；資料服務仍是本機模擬實作。要完成規格書中的正式後端，仍需串接 Firestore 和 Storage、部署安全規則與複合索引，並以 Firebase 自訂聲明或受保護的管理者 UID 授權管理操作。

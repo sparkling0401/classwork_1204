@@ -124,3 +124,18 @@ test('事件統計將 PDF 下載與外部點擊分開', () => {
   assert.equal(after.externalClicks, before.externalClicks + 1);
   assert.equal(after.downloads, before.downloads + 1);
 });
+
+test('Firebase 使用者由 Auth 狀態提供，不能透過示範登入升權', () => {
+  api.signOut();
+  api.setFirebaseAuthMode(true);
+  assert.throws(() => api.signIn('demo-admin'), /不提供示範帳號/);
+  const user = api.setFirebaseUser({ uid: 'firebase-user-1', displayName: 'Google 使用者', email: 'person@example.com', photoURL: 'https://example.com/avatar.png' });
+  assert.equal(api.getSession().uid, 'firebase-user-1');
+  assert.equal(user.email, 'person@example.com');
+  assert.equal(api.isAdmin(), false);
+  assert.equal(api.toggleFavorite('v1'), true);
+  assert.equal(api.isFavorite('v1'), true, 'Firebase Auth 使用者的收藏狀態能正確呈現');
+  api.setFirebaseUser(null);
+  assert.equal(api.getSession(), null);
+  api.setFirebaseAuthMode(false);
+});
