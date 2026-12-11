@@ -35,7 +35,7 @@ test('首頁與目錄依難度分組，曲目詳情提供 YouTube 和互動星�
   assert.match(appRoot.innerHTML, /star-rating/);
   assert.equal([...appRoot.innerHTML.matchAll(/class="star-input"/g)].length, 10, '兩個版本各有 1 至 5 顆星選項');
 
-  api.signIn('demo-student');
+  api.setFirebaseUser({ uid: 'render-test-user', displayName: '測試使用者' });
   navigate('#/submit');
   assert.match(appRoot.innerHTML, /繁體中文來源頁面/);
   assert.match(appRoot.innerHTML, /YouTube 演奏網址（選填）/);
@@ -44,8 +44,8 @@ test('首頁與目錄依難度分組，曲目詳情提供 YouTube 和互動星�
   navigate('#/home');
   const loginButton = { dataset: { action: 'login' }, hasAttribute: () => false };
   await appRoot.listeners.click({ target: { closest: () => loginButton } });
-  assert.match(appRoot.innerHTML, /尚未設定 Firebase Web App/);
+  assert.match(appRoot.innerHTML, /以 Google 登入/);
+  assert.match(appRoot.innerHTML, /data-google-login/);
   assert.doesNotMatch(appRoot.innerHTML, /data-demo-login/);
-  assert.equal(firebaseAuth.isFirebaseConfigured, false);
-  await assert.rejects(firebaseAuth.signInWithGoogle(), /Firebase Web App 設定/);
+  assert.equal(firebaseAuth.isFirebaseConfigured, true);
 });
